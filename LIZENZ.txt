@@ -1,0 +1,33 @@
+StreamPlayerHA – Internetradio mit ESP32-C3 und Home Assistant
+Lizenzbedingungen (Vorschlag)
+
+Copyright (c) 2026 Dennis Gluth, CROFT-Works (www.gluth.mobi)
+
+Diese Bedingungen gelten für die eigenen Teile der Firmware und die
+Beschreibung von StreamPlayerHA.
+
+1. Erlaubt (ohne Rückfrage)
+   - Nachbau und Nutzung für private, nicht kommerzielle Zwecke
+   - Anpassen und Verändern für den eigenen Gebrauch
+   - Kostenlose Weitergabe, wenn dieser Lizenzhinweis und die Quelle
+     (www.gluth.mobi) erhalten bleiben
+
+2. Nur mit meiner schriftlichen Zustimmung
+   - Jede kommerzielle Nutzung
+   - Einbau in Produkte, die verkauft werden
+   - Verkauf von Geräten oder Bausätzen
+   - Veröffentlichung in Download-Portalen oder auf anderen Websites
+
+3. Fremde Bestandteile
+   Die Firmware baut auf Arbeiten anderer Autoren auf (u. a. Charles Geiser,
+   Phil Schatzmann, ESP32Async, Nick O'Leary, Benoit Blanchon, Espressif).
+   Für diese Teile gelten ausschließlich deren eigene Lizenzen. Diese
+   Bedingungen schränken die Rechte aus den fremden Lizenzen nicht ein.
+
+4. Haftung
+   Die Firmware und alle Dateien werden ohne Gewähr bereitgestellt. Der
+   Nachbau erfolgt auf eigene Gefahr. Die gesetzliche Haftung für Vorsatz,
+   grobe Fahrlässigkeit, Schäden an Leben, Körper oder Gesundheit sowie nach
+   dem Produkthaftungsgesetz bleibt unberührt.
+
+Kontakt: siehe Impressum auf www.gluth.mobi

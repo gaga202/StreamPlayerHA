@@ -1,0 +1,18 @@
+# Build-Ausgaben (arduino-cli / Arduino IDE)
+build/
+*.bin
+*.elf
+*.map
+*.o
+
+# Editor / Betriebssystem
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Lokale Zugangsdaten, falls jemand sie auslagert
+secrets.h
+*.secret
