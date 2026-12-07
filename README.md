@@ -74,6 +74,7 @@ Der Lautsprecher kommt an **+** und **−** des MAX98357A.
 - **Ein/Aus:** Die Taste **BOOT** (GPIO 9) auf dem SuperMini. Ein externer Taster kann parallel dazu zwischen GPIO 9 und GND. Beim Einstecken darf er nicht gedrückt sein, sonst startet der C3 im Download-Modus.
 - **LED:** Die blaue LED auf dem SuperMini (GPIO 8) leuchtet, solange das Radio an ist.
 - **Elko:** 470–1000 µF direkt an Vin und GND des MAX98357A (Plus an Vin). Er fängt die Stromspitzen des Verstärkers ab und verhindert Knacken und Neustarts bei hoher Lautstärke.
+- **Externe Antenne (empfohlen):** Es gibt den SuperMini auch mit IPEX-/U.FL-Anschluss für eine externe 2,4-GHz-Antenne. Bei meinem Gerät stieg das WLAN-Signal damit von −62 bis −76 dBm (eingebaute Chipantenne) auf −36 dBm. Bei manchen Boards muss dafür ein kleiner Widerstand oder Lötjumper von der Chipantenne auf den Anschluss umgesetzt werden. Die Antenne nicht direkt am HLK-5M05 oder an Netzleitungen entlangführen.
 
 ### Netzteil: wie viel Strom?
 
@@ -336,7 +337,7 @@ Vorbelegte Sender und MQTT-Standardwerte gelten nur, solange im Flash noch nicht
 | „Sketch too big“ | Partition Scheme **Huge APP** wählen |
 | Kein Ton | Verdrahtung prüfen (LRC 5, BCLK 6, DIN 7, 5V, GND). SD am MAX98357A nicht auf GND. Radio eingeschaltet (LED an)? |
 | Leiser Ton, Knacken oder Neustart bei hoher Lautstärke | Netzteil zu schwach oder dünne Kabel. Elko am MAX98357A, mindestens 1 A, kurze Leitungen zum Verstärker. „Letzter Neustart: Unterspannung“ in HA bestätigt das |
-| Kurze Aussetzer | WLAN-Signal prüfen (*WLAN-Signal* in HA, besser als −70 dBm). HTTPS vermeiden. Die Antenne des SuperMini ist klein, das Gerät nicht in ein Metallgehäuse bauen. Sender mit hoher Bitrate (z. B. ffn mit 192 kbit/s) reagieren empfindlicher auf ein schwaches Signal |
+| Kurze Aussetzer | WLAN-Signal prüfen (*WLAN-Signal* in HA, besser als −70 dBm). HTTPS vermeiden. Die Chipantenne des SuperMini ist klein, das Gerät nicht in ein Metallgehäuse bauen. Eine externe Antenne am IPEX-Anschluss hilft deutlich (siehe [Verdrahtung](#verdrahtung)). Sender mit hoher Bitrate (z. B. ffn mit 192 kbit/s) reagieren empfindlicher auf ein schwaches Signal |
 | Längere Pausen (einige Sekunden), danach geht es weiter | Der Server des Senders liefert zu langsam oder gar nicht mehr. Das Radio erkennt das nach spätestens 5 s und verbindet neu. Sender mit Lastverteiler (z. B. ffn) landen dabei meist auf einem anderen Server. Tritt das oft auf, zuerst das WLAN-Signal prüfen |
 | „Sender nicht erreichbar“ | URL im Browser oder VLC testen |
 | Keine Titelanzeige | Der Sender schickt keine ICY-Metadaten, oder die URL ist `https://` |
