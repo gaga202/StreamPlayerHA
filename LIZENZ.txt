@@ -1,5 +1,5 @@
 StreamPlayerHA – Internetradio mit ESP32-C3 und Home Assistant
-Lizenzbedingungen (Vorschlag)
+Lizenzbedingungen
 
 Copyright (c) 2026 Dennis Gluth, CROFT-Works (www.gluth.mobi)
 
