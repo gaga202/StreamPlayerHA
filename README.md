@@ -47,7 +47,8 @@ Passend dazu: Der [CYD Stream-Server](https://github.com/gaga202/CYD-Stream-Serv
 | 1 | ESP32-C3 SuperMini | 4 MB Flash, USB-C |
 | 1 | MAX98357A-Modul | I2S-Verstärker mit eingebautem DA-Wandler, 3 W |
 | 1 | Lautsprecher 4–8 Ω, ca. 3 W | |
-| 1 | USB-Netzteil 5 V, mind. 1 A | versorgt über USB-C den SuperMini und über dessen 5-V-Pin den Verstärker |
+| 1 | USB-Netzteil 5 V, mind. 1 A | versorgt über USB-C den SuperMini und über dessen 5-V-Pin den Verstärker. Alternative: [HLK-5M05](#stromversorgung-mit-hlk-5m05-230-v) |
+| 1 | Elko 470–1000 µF / 10 V | an Vin und GND des MAX98357A, fängt Stromspitzen ab |
 | – | Kabel / Steckbrett | |
 
 ---
@@ -71,6 +72,35 @@ Der Lautsprecher kommt an **+** und **−** des MAX98357A.
 - **Lauter oder leiser:** GAIN offen = 9 dB. GAIN an GND = 12 dB, an Vin = 6 dB (laut Datenblatt des MAX98357A).
 - **Ein/Aus:** Die Taste **BOOT** (GPIO 9) auf dem SuperMini. Ein externer Taster kann parallel dazu zwischen GPIO 9 und GND. Beim Einstecken darf er nicht gedrückt sein, sonst startet der C3 im Download-Modus.
 - **LED:** Die blaue LED auf dem SuperMini (GPIO 8) leuchtet, solange das Radio an ist.
+- **Elko:** 470–1000 µF direkt an Vin und GND des MAX98357A (Plus an Vin). Er fängt die Stromspitzen des Verstärkers ab und verhindert Knacken und Neustarts bei hoher Lautstärke.
+
+### Netzteil: wie viel Strom?
+
+| Verbraucher | Strom bei 5 V |
+|---|---|
+| ESP32-C3 mit WLAN | im Mittel ca. 80–100 mA, kurze Spitzen bis ca. 350 mA |
+| MAX98357A, normale Lautstärke | meist 100–300 mA |
+| MAX98357A, volle Leistung an 8 Ω (ca. 1,8 W) | Spitzen um 0,7 A |
+| MAX98357A, volle Leistung an 4 Ω (ca. 3,2 W) | Spitzen deutlich über 1 A |
+
+Ein Netzteil mit 1 A reicht für einen 8-Ω-Lautsprecher oder normale Lautstärke. Wer einen 4-Ω-Lautsprecher weit aufdreht, nimmt besser 2 A. Bricht die Spannung ein, verzerrt der Ton oder der C3 startet neu („Letzter Neustart“ in HA zeigt dann Unterspannung).
+
+### Stromversorgung mit HLK-5M05 (230 V)
+
+Statt eines USB-Netzteils kann ein eingebautes Netzteilmodul HLK-5M05 (5 V, 1 A) das Radio versorgen.
+
+> **Achtung, Netzspannung!** Arbeiten an 230 V nur, wenn du weißt, was du tust. Nie am offenen Gerät unter Spannung arbeiten.
+
+| HLK-5M05 | Anschluss |
+|---|---|
+| AC (2 Pins) | 230 V über Sicherung (und Varistor, Werte laut Datenblatt des HLK-5M05) |
+| +Vo | 5V-Pin des SuperMini und Vin des MAX98357A |
+| −Vo | GND |
+
+- **Nie gleichzeitig mit USB versorgen.** Bei vielen SuperMinis hängt der 5V-Pin ohne Diode direkt an der USB-Buchse. Ist zum Flashen das USB-Kabel gesteckt, während der HLK Strom liefert, arbeiten zwei Netzteile gegeneinander, und Strom kann in den USB-Anschluss des PCs fließen. Deshalb vor dem Flashen die 230 V abziehen, oder eine Schottky-Diode (z. B. 1N5819 oder SS34) zwischen +Vo und den 5V-Pin setzen. Danach liegen etwa 4,7 V an, das reicht für C3 und MAX98357A.
+- **Elko** am MAX98357A (siehe oben) nicht vergessen. Er glättet zusätzlich die Restwelligkeit des Schaltnetzteils, die sonst als leises Rauschen hörbar sein kann.
+- **Getrennt verdrahten:** Netzseite und 5-V-Seite mit Abstand aufbauen, am besten durch einen Steg im Gehäuse getrennt. Netzleitung mit Zugentlastung, Gehäuse aus Kunststoff und geschlossen.
+- **Wärme:** Das Modul wird bei Dauerlast warm, etwas Luft drumherum lassen.
 
 ---
 
@@ -276,7 +306,7 @@ Vorbelegte Sender und MQTT-Standardwerte gelten nur, solange im Flash noch nicht
 | Hochladen klappt nicht | BOOT halten, RESET drücken, BOOT loslassen, erneut hochladen |
 | „Sketch too big“ | Partition Scheme **Huge APP** wählen |
 | Kein Ton | Verdrahtung prüfen (LRC 5, BCLK 6, DIN 7, 5V, GND). SD am MAX98357A nicht auf GND. Radio eingeschaltet (LED an)? |
-| Leiser Ton, Knacken bei hoher Lautstärke | Netzteil zu schwach oder dünne Kabel. Mindestens 1 A, kurze Leitungen zum Verstärker |
+| Leiser Ton, Knacken oder Neustart bei hoher Lautstärke | Netzteil zu schwach oder dünne Kabel. Elko am MAX98357A, mindestens 1 A, kurze Leitungen zum Verstärker. „Letzter Neustart: Unterspannung“ in HA bestätigt das |
 | Kurze Aussetzer | WLAN-Signal prüfen (*WLAN-Signal* in HA, besser als −70 dBm). HTTPS vermeiden. Die Antenne des SuperMini ist klein, das Gerät nicht in ein Metallgehäuse bauen |
 | „Sender nicht erreichbar“ | URL im Browser oder VLC testen |
 | Keine Titelanzeige | Der Sender schickt keine ICY-Metadaten, oder die URL ist `https://` |
