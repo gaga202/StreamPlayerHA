@@ -146,7 +146,16 @@ const uint32_t WDT_TIMEOUT_MS = 30000;
 // keine Daten, wird der Stream neu gestartet; nach STREAM_MAX_RETRIES
 // erfolglosen Versuchen gibt das Radio auf, bis ein Sender gewählt wird.
 const unsigned long STREAM_STALL_MS    = 10000;
-const int           STREAM_MAX_RETRIES = 3;
+const int           STREAM_MAX_RETRIES = 5;
+
+// Datenrate: Kennt das Radio die Bitrate des Senders (Kopfzeile icy-br), prüft
+// es alle RATE_WINDOW_MS, ob mindestens RATE_MIN_PERCENT der nötigen Daten
+// angekommen sind. Liefert ein Server nur noch tröpfchenweise (ffn hat Server
+// hinter einem Lastverteiler, einzelne liefern zeitweise zu langsam), baut das
+// Radio den Stream neu auf und landet meist auf einem anderen Server. Das erste
+// Zeitfenster nach dem Start wird nicht bewertet.
+const unsigned long RATE_WINDOW_MS     = 5000;
+const unsigned long RATE_MIN_PERCENT   = 60;
 
 // --- MQTT -------------------------------------------------------------------
 const unsigned long MQTT_RETRY_INTERVAL = 10000;  // ms zwischen Reconnect-Versuchen
@@ -156,6 +165,13 @@ const uint16_t      MQTT_BUFFER_SIZE    = 1280;   // Bytes, reicht für die Disc
 const unsigned long DIAG_INTERVAL       = 60000;  // ms zwischen IP/RSSI-Meldungen
 
 const unsigned long BUTTON_DEBOUNCE_MS  = 50;     // Entprellzeit der Taste
+
+// --- Türklingel ---------------------------------------------------------------
+// Auf Befehl (HA-Taste "Türklingel", MQTT <basis>/bell/press oder Webseite)
+// spielt das Radio einen Gong, auch wenn es aus oder stumm ist. Ein laufender
+// Stream wird angehalten und danach mit Lautstärke und Stummschaltung wie
+// vorher fortgesetzt. Die Payload kann eine Lautstärke 1..100 enthalten.
+const int BELL_VOLUME_DEFAULT = 80;               // % wie der Schieberegler
 
 
 // ============================================================================
@@ -173,8 +189,13 @@ unsigned long restartAt          = 0;      // != 0: zu diesem Zeitpunkt neu star
 
 bool          audioRunning   = false;  // Audio-Kette gestartet (begin() ohne end())
 unsigned long streamLastData = 0;      // Zeitpunkt der letzten Audiodaten
-int           streamRetries  = 0;      // Neustarts seit den letzten Daten
+int           streamRetries  = 0;      // Neustarts ohne gute Daten dazwischen
+unsigned long streamBitrate  = 0;      // kbit/s laut icy-br, 0 = unbekannt
+unsigned long rateStart      = 0;      // Beginn des aktuellen Zeitfensters
+unsigned long rateBytes      = 0;      // Bytes im aktuellen Zeitfenster
+unsigned long rateWindows    = 0;      // abgeschlossene Zeitfenster seit dem Start
 bool          streamFailed   = false;  // aufgegeben, bis der Sender neu gewählt wird
+int           bellRequest    = 0;      // > 0: Gong mit dieser Lautstärke (%) spielen
 
 // --- Korrigierter MP3-Decoder (Erkenntnis aus Radio Lala) --------------------
 // Fehler in libhelix 0.1 (MP3DecoderHelix::findSynchWord): Bei einer Suche ab
@@ -199,6 +220,12 @@ class FixedHelixMP3 : public libhelix::MP3DecoderHelix
     }
 };
 
+// Zweiter Fehler in libhelix 0.1 (MP3DecoderHelix::setInfoCallback): Der
+// Rückverweis wird nur gespeichert, wenn schon einer gesetzt ist
+// ("if (p_caller_ref != nullptr)" statt "== nullptr"). Er bleibt deshalb leer,
+// AudioTools verwirft jede Formatmeldung, und die I2S-Ausgabe bleibt auf
+// 44,1 kHz. Sender mit 48 kHz (z.B. NDR) liefen dadurch ca. 8 % zu langsam und
+// zu tief. Abhilfe: Rückverweis direkt mit setReference() setzen.
 class FixedMP3DecoderHelix : public MP3DecoderHelix
 {
   public:
@@ -207,6 +234,7 @@ class FixedMP3DecoderHelix : public MP3DecoderHelix
       delete mp3;                             // vom Basiskonstruktor angelegt
       mp3 = new FixedHelixMP3();
       filter.setDecoder(mp3);
+      mp3->setReference(static_cast<MP3DecoderHelix *>(this));
     }
 };
 
@@ -265,13 +293,13 @@ static void showPowerLed() { digitalWrite(LED_PIN, power ? LOW : HIGH); }
 enum LoopStage : uint32_t
 {
   ST_NONE, ST_BUTTON, ST_STREAM_READ, ST_STREAM_START, ST_STREAM_STOP,
-  ST_MQTT_CONNECT, ST_MQTT_LOOP, ST_DISCOVERY, ST_WEB,
+  ST_MQTT_CONNECT, ST_MQTT_LOOP, ST_DISCOVERY, ST_WEB, ST_BELL,
   ST_COUNT
 };
 static const char *const STAGE_NAMES[ST_COUNT] =
 {
   "unbekannt", "Taste", "Stream lesen", "Stream starten", "Stream stoppen",
-  "MQTT verbinden", "MQTT empfangen", "HA-Discovery", "Webseite",
+  "MQTT verbinden", "MQTT empfangen", "HA-Discovery", "Webseite", "Türklingel",
 };
 static const uint32_t STAGE_MAGIC = 0x5A17C0DE;   // RTC-Inhalt gültig?
 RTC_NOINIT_ATTR static uint32_t rtcStage;         // aktueller Abschnitt von loop()
@@ -329,7 +357,10 @@ static void restoreRuntimeState()
   bool restart = crash || r == ESP_RST_SW;
   if (!restart || rtcState.magic != STAGE_MAGIC)
   {
-    rtcState.magic   = STAGE_MAGIC;
+    // Alle Felder mit dem Startzustand füllen: Startet das Gerät neu, bevor
+    // loop() den Zustand gespeichert hat (z.B. nach dem WLAN-Portal), dürfen
+    // keine Zufallswerte aus dem RTC-Speicher übernommen werden.
+    saveRuntimeState();
     rtcState.crashes = 0;
     return;
   }
@@ -528,8 +559,14 @@ void startPlaying(int station, float loudness)
   volume.begin(config);
   volume.setVolume(mute ? 0 : loudness);
   url.begin(stations[station].url, "audio/mp3");
+  const char *br = url.httpRequest().reply().get("icy-br");
+  streamBitrate  = br ? strtoul(br, nullptr, 10) : 0;
   audioRunning   = true;
   streamLastData = millis();         // Stream-Überwachung ab jetzt
+  rateStart      = streamLastData;
+  rateBytes      = 0;
+  rateWindows    = 0;
+  log_it("Stream gestartet, Bitrate %lu kbit/s", streamBitrate);
 }
 
 /**
@@ -547,6 +584,97 @@ void stopPlaying()
   dec.end();
   mono.end();
   i2s.end();
+}
+
+/**
+ * Spielt den Türgong: zwei abklingende Glockentöne ("Ding-Dong", E5 und C5),
+ * jeweils aus Grundton und zwei Obertönen. Der C3 hat keine Fließkomma-Einheit,
+ * deshalb wird der Ton mit einer Sinustabelle, Phasenzählern und
+ * Festkomma-Abklingkurven erzeugt. Der Gong läuft über dieselbe
+ * Lautstärkeregelung wie das Radio (level wie der Schieberegler), dauert etwa
+ * 2 s und blockiert loop() so lange (Watchdog: 30 s).
+ */
+static void playBell(int levelPercent)
+{
+  setStage(ST_BELL);
+  const bool resume = audioRunning;  // Stream danach fortsetzen?
+  if (audioRunning) stopPlaying();
+  digitalWrite(LED_PIN, LOW);        // LED an, solange der Gong klingt
+
+  const int RATE = 44100;
+  i2s.begin(config);
+  mono.begin();
+  volume.begin(config);
+  AudioInfo info(RATE, 1, 16);       // Mono: MonoOutput verdoppelt auf beide Kanäle
+  volume.setAudioInfo(info);
+  volume.setVolume(constrain(levelPercent, 1, 100) / 100.0f);
+
+  // Sinustabelle (einmalig, 256 Werte)
+  static int16_t sine[256];
+  static bool    sineReady = false;
+  if (!sineReady)
+  {
+    for (int i = 0; i < 256; i++) sine[i] = (int16_t)(32767.0f * sinf(i * 2.0f * PI / 256.0f));
+    sineReady = true;
+  }
+
+  // Teiltöne: Frequenz, Anteil (von 1024), Abklingzeit in ms, Einsatz in ms
+  struct Partial { float freq; int32_t amp; int tauMs; int startMs; };
+  const Partial P[] =
+  {
+    { 659.25f, 1024, 700,   0 },  { 1318.5f, 400, 300,   0 },  { 1984.0f, 150, 150,   0 },  // Ding
+    { 523.25f, 1024, 900, 650 },  { 1046.5f, 400, 400, 650 },  { 1574.0f, 150, 200, 650 },  // Dong
+  };
+  const int NP = sizeof(P) / sizeof(P[0]);
+  uint32_t phase[NP] = {0}, step[NP];
+  int64_t  env[NP];                  // Hüllkurve, Q30
+  int64_t  decay[NP];                // Faktor je Sample, Q30
+  int32_t  startSample[NP];
+  for (int k = 0; k < NP; k++)
+  {
+    step[k]        = (uint32_t)(P[k].freq / RATE * 4294967296.0f);
+    env[k]         = 1LL << 30;
+    decay[k]       = (int64_t)(expf(-1000.0f / (P[k].tauMs * (float)RATE)) * (1LL << 30));
+    startSample[k] = P[k].startMs * RATE / 1000;
+  }
+
+  const int32_t TOTAL  = RATE * 2400 / 1000;   // 2,4 s Gong
+  const int32_t ATTACK = RATE * 5 / 1000;      // 5 ms Einschwingen gegen Knacken
+  int16_t buf[256];
+  for (int32_t n = 0; n < TOTAL; )
+  {
+    int cnt = min<int32_t>(256, TOTAL - n);
+    for (int i = 0; i < cnt; i++, n++)
+    {
+      int64_t acc = 0;
+      for (int k = 0; k < NP; k++)
+      {
+        int32_t t = n - startSample[k];
+        if (t < 0) continue;
+        int32_t s = sine[phase[k] >> 24];
+        phase[k] += step[k];
+        int64_t e = env[k];
+        if (t < ATTACK) e = e * t / ATTACK;
+        acc += (int64_t)s * P[k].amp * e >> 40;  // s * amp/1024 * e/2^30
+        env[k] = env[k] * decay[k] >> 30;
+      }
+      acc = acc * 45 / 100;                       // Reserve: zwei Töne überlappen
+      buf[i] = (int16_t)constrain(acc, -32767, 32767);
+    }
+    volume.write((const uint8_t *)buf, cnt * 2);
+  }
+
+  // Stille nachschieben, damit der Ausklang den I2S-Puffer ganz verlässt
+  memset(buf, 0, sizeof(buf));
+  for (int i = 0; i < RATE / 4 / 256; i++) volume.write((const uint8_t *)buf, sizeof(buf));
+
+  volume.end();
+  mono.end();
+  i2s.end();
+  showPowerLed();
+  esp_task_wdt_reset();
+
+  if (resume) startPlaying(currentStation, currentVolume);   // Lautstärke und Stumm wie vorher
 }
 
 /** Übernimmt currentStation: neuen Stream starten (falls an) und melden. */
@@ -670,31 +798,18 @@ static void updateSlot(int i, const char *field, const char *value)
 }
 
 /**
- * Kopiert Audiodaten und überwacht dabei den Stream. Bleiben die Daten
- * STREAM_STALL_MS lang aus (Server weg, WLAN-Aussetzer), wird der Stream neu
- * aufgebaut. Nach STREAM_MAX_RETRIES Fehlversuchen gibt das Radio auf, bis
- * ein Sender gewählt oder aus- und eingeschaltet wird.
+ * Baut den Stream neu auf. Nach STREAM_MAX_RETRIES Versuchen ohne gute Daten
+ * dazwischen gibt das Radio auf, bis ein Sender gewählt oder aus- und
+ * eingeschaltet wird.
  */
-static void copyAndWatchStream()
+static void restartStream(const char *why)
 {
-  if (!power || streamFailed || !stationValid(currentStation)) return;
-
-  if (copier.copy() > 0)
-  {
-    streamLastData = millis();
-    streamRetries  = 0;
-    return;
-  }
-
-  if (millis() - streamLastData < STREAM_STALL_MS) return;
-
   if (streamRetries < STREAM_MAX_RETRIES)
   {
     streamRetries++;
-    log_it("Stream: seit %lu ms keine Daten, Neustart %d/%d",
-           STREAM_STALL_MS, streamRetries, STREAM_MAX_RETRIES);
+    Serial.printf("Stream: %s, Neustart %d/%d\n", why, streamRetries, STREAM_MAX_RETRIES);
     stopPlaying();
-    startPlaying(currentStation, currentVolume);   // setzt streamLastData
+    startPlaying(currentStation, currentVolume);   // setzt die Überwachung zurück
   }
   else
   {
@@ -704,6 +819,52 @@ static void copyAndWatchStream()
     setWebTitle("Sender nicht erreichbar");
     mqttPub(T.title, "Sender nicht erreichbar");
   }
+}
+
+/**
+ * Kopiert Audiodaten und überwacht dabei den Stream:
+ *  - Datenrate (bei bekannter Bitrate): Kommen in einem Zeitfenster weniger als
+ *    RATE_MIN_PERCENT der nötigen Daten an, wird der Stream neu aufgebaut.
+ *  - Stillstand: Bleiben die Daten STREAM_STALL_MS lang ganz aus (Server weg,
+ *    WLAN-Aussetzer, Bitrate unbekannt), wird der Stream ebenfalls neu aufgebaut.
+ */
+static void copyAndWatchStream()
+{
+  if (!power || streamFailed || !stationValid(currentStation)) return;
+
+  size_t n = copier.copy();
+  unsigned long now = millis();
+  if (n > 0)
+  {
+    streamLastData = now;
+    rateBytes += n;
+    if (!streamBitrate) streamRetries = 0;   // ohne Bitrate zählt jedes Datenpaket
+  }
+
+  if (streamBitrate && now - rateStart >= RATE_WINDOW_MS)
+  {
+    unsigned long span = now - rateStart;
+    unsigned long need = streamBitrate * 125UL * span / 1000;   // kbit/s -> Bytes
+#ifdef STREAM_DIAG
+    Serial.printf("DIAG %lus: %lu von %lu B/s, verbunden %d, verfuegbar %d, RSSI %d, Heap %u\n",
+                  now / 1000, rateBytes * 1000 / span, need * 1000 / span,
+                  (int)url.httpRequest().connected(), url.available(), WiFi.RSSI(),
+                  ESP.getFreeHeap());
+#endif
+    bool slow = rateWindows > 0 && rateBytes * 100 < need * RATE_MIN_PERCENT;
+    rateWindows++;
+    rateStart = now;
+    rateBytes = 0;
+    if (slow)
+    {
+      restartStream("Server liefert zu langsam");
+      return;
+    }
+    if (rateWindows > 1) streamRetries = 0;  // ein gutes Zeitfenster
+  }
+
+  if (n > 0 || now - streamLastData < STREAM_STALL_MS) return;
+  restartStream("keine Daten");
 }
 
 
@@ -771,6 +932,12 @@ void receivedCallback(char *topic, byte *payload, unsigned int length)
   {
     prevStation();
   }
+  else if (is(T.bellPress))
+  {
+    // Payload 1..100 = Lautstärke, sonst (z.B. "PRESS" von HA) Standardwert
+    int level   = atoi(msg);
+    bellRequest = (level >= 1 && level <= 100) ? level : BELL_VOLUME_DEFAULT;
+  }
   else
   {
     // <base>/slot/<nr>/<feld>/set
@@ -833,6 +1000,8 @@ static void processWebRequests()
   if (c != 0) { webReq.cmdStep = 0; if (c > 0) nextStation(); else prevStation(); }
   c = webReq.cmdVolume;
   if (c >= 0) { webReq.cmdVolume = -1; setVolumeLevel(c / 100.0f); }
+  c = webReq.cmdBell;
+  if (c >= 0) { webReq.cmdBell = -1; bellRequest = c > 0 ? c : BELL_VOLUME_DEFAULT; }
 
   // Senderspeicher
   if (webReq.stationsChanged)
@@ -1017,6 +1186,14 @@ void loop()
   // Eingaben der Webseite
   setStage(ST_WEB);
   processWebRequests();
+
+  // Türklingel (von MQTT oder Webseite angefordert)
+  if (bellRequest > 0)
+  {
+    int level   = bellRequest;
+    bellRequest = 0;
+    playBell(level);
+  }
 
   // Watchdog zurücksetzen
   saveRuntimeState();

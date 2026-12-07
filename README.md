@@ -36,6 +36,7 @@ Passend dazu: Der [CYD Stream-Server](https://github.com/gaga202/CYD-Stream-Serv
 - **Taste BOOT** auf dem SuperMini schaltet ein und aus, die **blaue LED** zeigt „an“
 - **WLAN-Einrichtung** ohne Programmieren über das offene WLAN `StreamPlayer-Setup`
 - **Startwerte**: Beim Ausschalten merkt sich das Radio Sender und Lautstärke für das nächste Einschalten
+- **Türklingel**: Auf Befehl aus Home Assistant spielt das Radio einen Gong mit 80 % Lautstärke, auch wenn es aus oder stumm ist. Ein laufender Sender wird danach fortgesetzt
 - **Absicherungen**: Watchdog, Neuaufbau bei Stream-Aussetzern, Wiederherstellen des Zustands nach einem Neustart, Grund des letzten Neustarts als Sensor in HA
 
 ---
@@ -169,6 +170,7 @@ Kommt der SuperMini später nicht ins gespeicherte WLAN, versucht er es dreimal 
 | Lautstärke | Schieberegler | Zahl *Lautstärke* | – |
 | Stumm | 🔇 | Schalter *Stumm* | – |
 | Sender wechseln | ⏮ ⏭ oder ▶ beim Speicher | Auswahl *Sender*, Tasten vor/zurück | – |
+| Türgong | 🔔 (zum Testen) | Taste *Türklingel* | – |
 
 Das Radio startet nach dem Einstecken **ausgeschaltet**. Beim Ausschalten speichert es Sender und Lautstärke, beim nächsten Einschalten geht es dort weiter. Nach einem Absturz oder einem Neustart durch die Software läuft es so weiter wie vorher.
 
@@ -178,7 +180,7 @@ Das Radio startet nach dem Einstecken **ausgeschaltet**. Beim Ausschalten speich
 
 `http://<IP>/` zeigt:
 
-- **Wiedergabe**: Sender, laufender Titel und die Bedientasten. Die Anzeige aktualisiert sich alle 2 Sekunden.
+- **Wiedergabe**: Sender, laufender Titel und die Bedientasten, dazu 🔔 zum Testen des Türgongs. Die Anzeige aktualisiert sich alle 2 Sekunden.
 - **Senderspeicher**: 10 Speicher mit Name und Stream-URL. **Sender speichern** übernimmt alle Änderungen, **▶** spielt einen Speicher sofort. Bei `https://` erscheint ein Warnhinweis.
 - **MQTT / Home Assistant**: Status, Gerätename und Broker-Zugang. Speichern startet neu.
 - **WLAN**: verbundenes WLAN, Signal und **WLAN neu einrichten**.
@@ -204,6 +206,7 @@ Nach dem Verbinden meldet sich das Gerät **automatisch** an, unter *Einstellung
 | Lautstärke | Zahl 0–100 % | Lautstärke |
 | Sender | Auswahl | Liste der belegten Senderspeicher |
 | Nächster / Vorheriger Sender | Taste | Senderwechsel |
+| Türklingel | Taste | Türgong abspielen (siehe unten) |
 | Titel | Sensor | „Interpret - Titel“ aus dem Stream |
 | Stream | Sensor | Sendername laut Stream |
 | IP-Adresse, WLAN-Signal, Letzter Neustart | Sensoren (Diagnose) | Zustand des Geräts |
@@ -244,6 +247,31 @@ cards:
         style: slider
 ```
 
+### Türklingel durchleiten
+
+Die Taste *Türklingel* spielt einen Gong (Ding-Dong, ca. 2,4 s) mit 80 % Lautstärke:
+
+- Das Radio ist **aus**: Der Gong klingt, das Radio bleibt danach aus.
+- Das Radio **spielt**: Der Sender wird angehalten und nach dem Gong mit derselben Lautstärke fortgesetzt.
+- Das Radio ist **stumm**: Der Gong klingt trotzdem, danach bleibt es stumm.
+- In Home Assistant ändert sich am Zustand nichts.
+
+Beispiel für eine Automation. `binary_sensor.turklingel` durch die eigene Klingel ersetzen, die Entitäts-ID der Taste unter *Einstellungen → Geräte* prüfen:
+
+```yaml
+alias: Türklingel auf dem StreamPlayer
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.turklingel
+    to: "on"
+actions:
+  - action: button.press
+    target:
+      entity_id: button.streamplayer_turklingel
+```
+
+Eine andere Lautstärke für den Gong geht per MQTT, z. B. `mqtt.publish` mit Topic `streamplayer/bell/press` und Inhalt `60`.
+
 ---
 
 ## MQTT-Topics
@@ -258,6 +286,7 @@ Basis ist der aus dem Gerätenamen abgeleitete Name (`<basis>`, z. B. `streampla
 | `<basis>/mute/set`, `/state` | ← / → | `ON` / `OFF` |
 | `<basis>/station/set`, `/state` | ← / → | Sendername wie in der Auswahlliste |
 | `<basis>/next/press`, `<basis>/prev/press` | ← | beliebiger Inhalt = nächster/vorheriger Sender |
+| `<basis>/bell/press` | ← | Türgong. Inhalt 1 … 100 = Lautstärke in %, sonst 80 % |
 | `<basis>/title/state` | → | „Interpret - Titel“ |
 | `<basis>/stream/state` | → | Sendername laut Stream |
 | `<basis>/ip/state`, `/rssi/state`, `/reset/state` | → | Diagnose |
@@ -307,7 +336,8 @@ Vorbelegte Sender und MQTT-Standardwerte gelten nur, solange im Flash noch nicht
 | „Sketch too big“ | Partition Scheme **Huge APP** wählen |
 | Kein Ton | Verdrahtung prüfen (LRC 5, BCLK 6, DIN 7, 5V, GND). SD am MAX98357A nicht auf GND. Radio eingeschaltet (LED an)? |
 | Leiser Ton, Knacken oder Neustart bei hoher Lautstärke | Netzteil zu schwach oder dünne Kabel. Elko am MAX98357A, mindestens 1 A, kurze Leitungen zum Verstärker. „Letzter Neustart: Unterspannung“ in HA bestätigt das |
-| Kurze Aussetzer | WLAN-Signal prüfen (*WLAN-Signal* in HA, besser als −70 dBm). HTTPS vermeiden. Die Antenne des SuperMini ist klein, das Gerät nicht in ein Metallgehäuse bauen |
+| Kurze Aussetzer | WLAN-Signal prüfen (*WLAN-Signal* in HA, besser als −70 dBm). HTTPS vermeiden. Die Antenne des SuperMini ist klein, das Gerät nicht in ein Metallgehäuse bauen. Sender mit hoher Bitrate (z. B. ffn mit 192 kbit/s) reagieren empfindlicher auf ein schwaches Signal |
+| Längere Pausen (einige Sekunden), danach geht es weiter | Der Server des Senders liefert zu langsam oder gar nicht mehr. Das Radio erkennt das nach spätestens 5 s und verbindet neu. Sender mit Lastverteiler (z. B. ffn) landen dabei meist auf einem anderen Server. Tritt das oft auf, zuerst das WLAN-Signal prüfen |
 | „Sender nicht erreichbar“ | URL im Browser oder VLC testen |
 | Keine Titelanzeige | Der Sender schickt keine ICY-Metadaten, oder die URL ist `https://` |
 | Gerät erscheint nicht in HA | Status auf der Webseite prüfen („verbunden“?), MQTT-Integration und Discovery in HA prüfen |
@@ -326,16 +356,18 @@ Vorbelegte Sender und MQTT-Standardwerte gelten nur, solange im Flash noch nicht
 | Ton | Stereo, 2 × MAX98357A | Mono, 1 × MAX98357A |
 | Bedienung am Gerät | Touch, Ein/Aus-Taster | Taste BOOT (Ein/Aus) |
 | Webseite | Senderspeicher, MQTT, WLAN | zusätzlich Wiedergabe-Steuerung |
+| Türklingel | nein | Gong auf Befehl aus HA |
 | Startwerte | Taste „store“ | automatisch beim Ausschalten |
 | Uhrzeit (NTP) | ja | nein |
 
 Übernommen aus Radio Lala:
 
 - **korrigierter MP3-Decoder**: Ein Fehler in libhelix 0.1 ließ den Decoder nach einem beschädigten Datenblock endlos an derselben Stelle hängen. Die Korrektur steckt als eigene Klasse im Sketch, die Bibliothek bleibt unverändert.
+- **zweiter Fehler in libhelix 0.1**, beim Bau des StreamPlayerHA gefunden: Der Decoder meldete eine neue Samplerate nie an die Ausgabe weiter. Die I2S-Ausgabe blieb dadurch auf 44,1 kHz, und Sender mit 48 kHz (z. B. alle NDR-Programme) liefen etwa 8 % zu langsam und zu tief. Auch diese Korrektur steckt im Sketch (`FixedMP3DecoderHelix`).
 - **größere I2S-Puffer** (ca. 130 ms) gegen Stottern, Stille statt Wiederholung bei einem Unterlauf
 - **kürzere Zeitlimits** beim Verbindungsaufbau (4 s statt 60 s), damit ein hängender Sender nicht den Watchdog auslöst
 - **Task-Watchdog** mit Absturzdiagnose und Wiederherstellen des Zustands
-- **Stream-Überwachung**: Neuaufbau nach 10 s ohne Daten, Aufgeben nach drei Versuchen
+- **Stream-Überwachung**: Neuaufbau nach 10 s ohne Daten. Neu im StreamPlayerHA: Kennt das Radio die Bitrate des Senders, prüft es alle 5 s, ob mindestens 60 % der nötigen Daten angekommen sind, und verbindet sonst sofort neu. Aufgeben nach fünf Versuchen ohne gute Daten dazwischen.
 - **MQTT**: Zeitlimit 5 s, retained Befehle nach dem Verbinden verwerfen, Puffer für die Discovery
 - **kein WLAN-Stromsparmodus** beim Streamen
 - **WLAN-Portal** mit drei Verbindungsversuchen und Neustart nach 5 Minuten
@@ -353,7 +385,7 @@ Vorbelegte Sender und MQTT-Standardwerte gelten nur, solange im Flash noch nicht
 - Anregungen für das WLAN-Portal: [ESPAsyncWiFiManager](https://github.com/alanswx/ESPAsyncWiFiManager), [Random Nerd Tutorials](https://randomnerdtutorials.com/esp32-wi-fi-manager-asyncwebserver), [ESPAutoWifi](https://github.com/aliffathoni/ESPAutoWifi)
 - [MAX98357A-Datenblatt](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX98357A-MAX98357B.pdf)
 - [Home Assistant MQTT Discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery)
-- **Claude** (KI-Assistent von Anthropic): Portierung auf den ESP32-C3, Mono-Ausgabe, Wiedergabe-Steuerung auf der Webseite und diese Anleitung
+- **Claude** (KI-Assistent von Anthropic): Portierung auf den ESP32-C3, Mono-Ausgabe, Wiedergabe-Steuerung auf der Webseite, Türgong, Fehlersuche am Gerät und diese Anleitung
 
 Für die verwendeten Bibliotheken gelten deren jeweilige Lizenzen.
 

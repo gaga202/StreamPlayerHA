@@ -29,6 +29,7 @@ struct WebRequests
   volatile int  cmdMute         = -1;      // 0 = aus, 1 = ein, 2 = umschalten
   volatile int  cmdStep         = 0;       // +1 nächster, -1 vorheriger Sender
   volatile int  cmdVolume       = -1;      // 0..100, -1 = keine Änderung
+  volatile int  cmdBell         = -1;      // Türgong: 0 = Standardlautstärke, 1..100 = %
   Station    pendingStations[NUM_STATIONS];   // geschützt durch stationMutex
   MqttConfig pendingMqtt;
 };

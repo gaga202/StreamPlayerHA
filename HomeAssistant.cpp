@@ -35,6 +35,7 @@ void buildTopics()
   mk(T.muteSet,      "mute/set");     mk(T.muteState,    "mute/state");
   mk(T.stationSet,   "station/set");  mk(T.stationState, "station/state");
   mk(T.nextPress,    "next/press");   mk(T.prevPress,    "prev/press");
+  mk(T.bellPress,    "bell/press");
   mk(T.title,        "title/state");  mk(T.stream,       "stream/state");
   mk(T.ip,           "ip/state");     mk(T.rssi,         "rssi/state");
   mk(T.resetReason,  "reset/state");
@@ -50,7 +51,7 @@ void haSubscribe(PubSubClient &c)
 {
   char t[TOPIC_LEN];
   snprintf(t, sizeof(t), "%s/+/set", nodeId);      c.subscribe(t);   // power, volume, mute, station
-  snprintf(t, sizeof(t), "%s/+/press", nodeId);    c.subscribe(t);   // next, prev
+  snprintf(t, sizeof(t), "%s/+/press", nodeId);    c.subscribe(t);   // next, prev, bell
   snprintf(t, sizeof(t), "%s+/+/set", T.slotPrefix); c.subscribe(t);  // slot/<n>/<feld>/set
   c.subscribe(HA_STATUS_TOPIC);
 }
@@ -195,6 +196,7 @@ void haPublishDiscovery(PubSubClient &c)
   haPublishStationSelect(c);
   configButton(c, "next", "Nächster Sender",   T.nextPress, "mdi:skip-next");
   configButton(c, "prev", "Vorheriger Sender", T.prevPress, "mdi:skip-previous");
+  configButton(c, "bell", "Türklingel",        T.bellPress, "mdi:bell-ring");
 
   // Anzeige
   configSensor(c, "title",  "Titel",      T.title,  "mdi:music-note",  false);

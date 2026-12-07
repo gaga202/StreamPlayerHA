@@ -12,6 +12,7 @@
  *   <base>/station/set   | /state   Sendername (wie in der Auswahlliste)
  *   <base>/next/press               beliebige Payload = nächster Sender
  *   <base>/prev/press               beliebige Payload = vorheriger Sender
+ *   <base>/bell/press               Türgong, Payload 1..100 = Lautstärke, sonst 80 %
  *   <base>/title/state              "Interpret - Titel" aus dem Stream
  *   <base>/stream/state             Sendername aus dem Stream (ICY)
  *   <base>/ip/state, /rssi/state    Diagnose
@@ -35,6 +36,7 @@ struct Topics
   char muteSet[TOPIC_LEN],    muteState[TOPIC_LEN];
   char stationSet[TOPIC_LEN], stationState[TOPIC_LEN];
   char nextPress[TOPIC_LEN],  prevPress[TOPIC_LEN];
+  char bellPress[TOPIC_LEN];                // Türgong
   char title[TOPIC_LEN],      stream[TOPIC_LEN];
   char ip[TOPIC_LEN],         rssi[TOPIC_LEN];
   char resetReason[TOPIC_LEN];              // Grund des letzten Neustarts

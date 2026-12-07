@@ -96,6 +96,7 @@ static void handleRoot(AsyncWebServerRequest *request)
          "<button onclick=\"cmd('prev')\" title=\"Vorheriger Sender\">&#9198;</button>"
          "<button onclick=\"cmd('next')\" title=\"Nächster Sender\">&#9197;</button>"
          "<button id=\"bm\" onclick=\"cmd('mute',2)\" title=\"Stumm\">&#128263;</button>"
+         "<button onclick=\"cmd('bell')\" title=\"Türgong testen\">&#128276;</button>"
          "<input type=\"range\" id=\"vol\" min=\"0\" max=\"100\" onchange=\"cmd('vol',this.value)\">"
          "<span class=\"info\" id=\"vv\"></span></div></section>");
 
@@ -265,6 +266,7 @@ static void handleCmd(AsyncWebServerRequest *request)
   else if (a == "next")  webReq.cmdStep   = +1;
   else if (a == "prev")  webReq.cmdStep   = -1;
   else if (a == "vol")   webReq.cmdVolume = constrain(v, 0, 100);
+  else if (a == "bell")  webReq.cmdBell   = request->hasParam("v", true) ? constrain(v, 1, 100) : 0;
   else { request->send(400, "text/plain", "unbekannter Befehl"); return; }
   request->send(204);
 }

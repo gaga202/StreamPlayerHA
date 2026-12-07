@@ -33,6 +33,10 @@ class MonoOutput : public AudioOutput
       o.channels        = 2;
       o.bits_per_sample = 16;
       _out.setAudioInfo(o);
+#ifdef STREAM_DIAG
+      Serial.printf("DIAG MonoOutput: %d Hz, %d Kanaele -> I2S %d Hz\n",
+                    info.sample_rate, info.channels, _out.audioInfo().sample_rate);
+#endif
     }
 
     size_t write(const uint8_t *data, size_t len) override
